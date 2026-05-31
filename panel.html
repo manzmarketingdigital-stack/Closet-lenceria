@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
-<title>Maison Intime – Panel Admin</title>
+<title>CLOSET LENCERIA – Panel Admin</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,400&family=Montserrat:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -181,7 +181,7 @@ main{flex:1;overflow-y:auto;background:var(--bg)}
 <!-- SIDEBAR -->
 <aside>
   <div class="brand">
-    <div class="brand-name">Maison Intime</div>
+    <div class="brand-name">CLOSET LENCERIA</div>
     <div class="brand-sub">Panel de Administración</div>
     <div class="brand-badge">Admin</div>
   </div>
@@ -223,6 +223,38 @@ main{flex:1;overflow-y:auto;background:var(--bg)}
 <div class="toast" id="toast"></div>
 
 <script>
+// ── FIREBASE CONFIG
+const firebaseConfig = {
+  apiKey: "AIzaSyBkZ8nDAhD8waP6q_UhOBuCU9xAV2YjB24",
+  authDomain: "closet-lenceria.firebaseapp.com",
+  projectId: "closet-lenceria",
+  storageBucket: "closet-lenceria.firebasestorage.app",
+  messagingSenderId: "836947744349",
+  appId: "1:836947744349:web:fad19f12c5dc6f346b5fb4"
+};
+</script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, collection, doc, addDoc, setDoc, deleteDoc, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const app = initializeApp(firebaseConfig);
+const fsdb = getFirestore(app);
+const colRef = collection(fsdb, 'productos');
+
+// Exponer al scope global para el código legacy
+window._firebase = { fsdb, colRef, doc, addDoc, setDoc, deleteDoc, serverTimestamp, collection };
+
+// Escuchar cambios en tiempo real
+onSnapshot(colRef, (snapshot) => {
+  const prods = [];
+  snapshot.forEach(d => prods.push({ id: d.id, ...d.data() }));
+  db.prods = prods;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(prods));
+  updateSidebarCounts();
+  renderPage();
+});
+</script>
+<script>
 // ── DATA
 const STORAGE_KEY = 'mi_productos';
 const PEDIDOS_KEY = 'mi_pedidos';
@@ -240,7 +272,7 @@ function loadData() {
   try { db.pedidos = JSON.parse(localStorage.getItem(PEDIDOS_KEY) || '[]'); } catch(e) { db.pedidos = []; }
 }
 
-function saveData() {
+async function saveData() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(db.prods));
   localStorage.setItem(PEDIDOS_KEY, JSON.stringify(db.pedidos));
 }
@@ -362,10 +394,12 @@ function deleteProduct(id) {
     setTimeout(() => { if (btn) { btn.classList.remove('confirm'); btn.textContent = 'Eliminar'; } }, 3000);
     return;
   }
-  db.prods = db.prods.filter(p => p.id !== id);
-  saveData();
-  renderPage();
-  toast('Producto eliminado');
+  const fb = window._firebase;
+  if (!fb) { toast('⚠ Firebase no disponible'); return; }
+  const docRef = fb.doc(fb.fsdb, 'productos', id);
+  fb.deleteDoc(docRef).then(() => {
+    toast('Producto eliminado');
+  }).catch(e => { toast('⚠ Error al eliminar'); console.error(e); });
 }
 
 // ── MODAL
@@ -457,20 +491,34 @@ function saveProduct() {
   const precioNum = parseFloat(precioRaw.replace(/\$/g, '').replace(/\./g, '').replace(/,/g, '.'));
   if (!isNaN(precioNum) && precioRaw !== '') precio = precioNum;
 
-  const prod = editingId ? db.prods.find(p => p.id === editingId) : null;
+  const prodData = { nombre, cat, precio, talle, color, detalle };
+  if (imgBase64) prodData.foto = imgBase64;
 
-  if (prod) {
-    prod.nombre = nombre; prod.cat = cat; prod.precio = precio;
-    prod.talle = talle; prod.color = color; prod.detalle = detalle;
-    if (imgBase64) prod.foto = imgBase64;
+  const fb = window._firebase;
+  if (!fb) { toast('⚠ Firebase no disponible'); return; }
+
+  const btn = document.querySelector('.btn-save');
+  if (btn) { btn.disabled = true; btn.textContent = 'Guardando...'; }
+
+  if (editingId) {
+    // Actualizar en Firestore
+    const existingProd = db.prods.find(p => p.id === editingId);
+    if (existingProd && existingProd.foto && !imgBase64) prodData.foto = existingProd.foto;
+    const docRef = fb.doc(fb.fsdb, 'productos', editingId);
+    fb.setDoc(docRef, prodData, { merge: true }).then(() => {
+      closeModal();
+      toast('✓ Producto actualizado');
+    }).catch(e => { toast('⚠ Error al guardar'); console.error(e); })
+    .finally(() => { if (btn) { btn.disabled = false; btn.textContent = 'Guardar'; } });
   } else {
-    db.prods.push({ id: genId(), nombre, cat, precio, talle, color, detalle, foto: imgBase64, creadoEn: new Date().toISOString() });
+    // Nuevo producto en Firestore
+    prodData.creadoEn = new Date().toISOString();
+    fb.addDoc(fb.colRef, prodData).then(() => {
+      closeModal();
+      toast('✓ Producto añadido');
+    }).catch(e => { toast('⚠ Error al guardar'); console.error(e); })
+    .finally(() => { if (btn) { btn.disabled = false; btn.textContent = 'Guardar'; } });
   }
-
-  saveData();
-  closeModal();
-  renderPage();
-  toast(prod ? '✓ Producto actualizado' : '✓ Producto añadido');
 }
 
 // ── CSV EXPORT

@@ -6,6 +6,33 @@
 <title>CLOSET LENCERIA – Lencería</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&family=Montserrat:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import { getFirestore, collection, onSnapshot, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyBkZ8nDAhD8waP6q_UhOBuCU9xAV2YjB24",
+    authDomain: "closet-lenceria.firebaseapp.com",
+    projectId: "closet-lenceria",
+    storageBucket: "closet-lenceria.firebasestorage.app",
+    messagingSenderId: "836947744349",
+    appId: "1:836947744349:web:fad19f12c5dc6f346b5fb4"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+
+  // Escuchar cambios en tiempo real de Firestore
+  const colRef = collection(db, 'productos');
+  onSnapshot(colRef, (snapshot) => {
+    const prods = [];
+    snapshot.forEach(doc => prods.push({ id: doc.id, ...doc.data() }));
+    // Guardar en localStorage para compatibilidad con el resto del código
+    localStorage.setItem('mi_productos', JSON.stringify(prods));
+    // Notificar al código principal
+    window.dispatchEvent(new StorageEvent('storage', { key: 'mi_productos' }));
+  });
+</script>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 html{scroll-behavior:smooth}
@@ -196,9 +223,27 @@ header{background:var(--warm-white);border-bottom:1px solid var(--border);positi
 .btn-confirmar:disabled{opacity:.4;cursor:not-allowed}
 
 /* ── FOOTER ── */
-footer{background:var(--charcoal);color:rgba(255,255,255,.45);padding:48px 32px;text-align:center}
+footer{background:var(--charcoal);color:rgba(255,255,255,.45);padding:48px 32px;text-align:center;position:relative}
 .footer-brand{font-family:'Cormorant Garamond',serif;font-size:20px;font-weight:400;letter-spacing:.25em;color:rgba(255,255,255,.7);text-transform:uppercase;margin-bottom:16px}
 .footer-text{font-size:11px;letter-spacing:.1em;line-height:1.8}
+.btn-admin{position:absolute;bottom:16px;right:20px;background:none;border:none;color:rgba(255,255,255,.15);font-size:9px;font-weight:600;letter-spacing:.15em;text-transform:uppercase;cursor:pointer;padding:6px 10px;transition:color .2s}
+.btn-admin:hover{color:rgba(255,255,255,.4)}
+/* ── LOGIN MODAL ── */
+.login-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:1000;display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none;transition:opacity .25s ease}
+.login-overlay.open{opacity:1;pointer-events:all}
+.login-box{background:#fff;width:100%;max-width:360px;padding:40px 36px;position:relative;animation:fadeUp .25s ease}
+.login-logo{font-family:'Cormorant Garamond',serif;font-size:18px;font-weight:400;letter-spacing:.25em;color:var(--charcoal);text-transform:uppercase;text-align:center;margin-bottom:6px}
+.login-sub{font-size:9px;font-weight:600;letter-spacing:.2em;color:var(--muted);text-align:center;text-transform:uppercase;margin-bottom:28px}
+.login-field{margin-bottom:16px}
+.login-label{font-size:10px;font-weight:700;letter-spacing:.15em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:6px}
+.login-input{width:100%;padding:11px 14px;border:1px solid var(--border);background:var(--cream);font-size:13px;font-family:'Montserrat',sans-serif;color:var(--charcoal);outline:none;transition:border-color .15s}
+.login-input:focus{border-color:var(--charcoal)}
+.login-input.err{border-color:#c0392b}
+.login-error{font-size:11px;color:#c0392b;margin-top:12px;text-align:center;display:none}
+.login-error.show{display:block}
+.btn-login{width:100%;padding:13px;background:var(--charcoal);color:#fff;font-size:11px;font-weight:700;letter-spacing:.15em;cursor:pointer;border:none;text-transform:uppercase;margin-top:20px;transition:opacity .15s}
+.btn-login:hover{opacity:.8}
+.login-close{position:absolute;top:14px;right:16px;background:none;border:none;font-size:20px;cursor:pointer;color:var(--muted);line-height:1}
 
 /* ── RESPONSIVE ── */
 @media(max-width:768px){
@@ -310,7 +355,27 @@ footer{background:var(--charcoal);color:rgba(255,255,255,.45);padding:48px 32px;
 <footer>
   <div class="footer-brand">CLOSET LENCERIA</div>
   <p class="footer-text">Lencería premium · Envíos a todo el país<br>© 2025 CLOSET LENCERIA. Todos los derechos reservados.</p>
+  <button class="btn-admin" onclick="abrirLogin()">ADMIN</button>
 </footer>
+
+<!-- LOGIN MODAL -->
+<div class="login-overlay" id="login-overlay">
+  <div class="login-box">
+    <button class="login-close" onclick="cerrarLogin()">×</button>
+    <div class="login-logo">CLOSET LENCERIA</div>
+    <div class="login-sub">Acceso Administrador</div>
+    <div class="login-field">
+      <label class="login-label">Usuario</label>
+      <input class="login-input" id="login-user" type="text" placeholder="Usuario" autocomplete="username">
+    </div>
+    <div class="login-field">
+      <label class="login-label">Contraseña</label>
+      <input class="login-input" id="login-pass" type="password" placeholder="••••••••" autocomplete="current-password" onkeydown="if(event.key==='Enter')verificarLogin()">
+    </div>
+    <div class="login-error" id="login-error">Usuario o contraseña incorrectos</div>
+    <button class="btn-login" onclick="verificarLogin()">Ingresar al Panel</button>
+  </div>
+</div>
 
 <!-- TOAST -->
 <div class="toast" id="toast"></div>
@@ -615,6 +680,39 @@ function showToast(msg) {
   t.classList.add('show');
   setTimeout(() => t.classList.remove('show'), 2400);
 }
+
+// ── ADMIN LOGIN
+function abrirLogin() {
+  document.getElementById('login-overlay').classList.add('open');
+  document.getElementById('login-user').focus();
+  document.getElementById('login-error').classList.remove('show');
+  document.getElementById('login-user').classList.remove('err');
+  document.getElementById('login-pass').classList.remove('err');
+  document.getElementById('login-user').value = '';
+  document.getElementById('login-pass').value = '';
+}
+
+function cerrarLogin() {
+  document.getElementById('login-overlay').classList.remove('open');
+}
+
+function verificarLogin() {
+  const user = document.getElementById('login-user').value.trim();
+  const pass = document.getElementById('login-pass').value;
+  if (user === 'Closet' && pass === 'Lenceria1122') {
+    cerrarLogin();
+    window.open('panel.html', '_blank');
+  } else {
+    document.getElementById('login-error').classList.add('show');
+    document.getElementById('login-user').classList.add('err');
+    document.getElementById('login-pass').classList.add('err');
+    document.getElementById('login-pass').value = '';
+  }
+}
+
+document.getElementById('login-overlay').addEventListener('click', function(e) {
+  if (e.target === this) cerrarLogin();
+});
 
 // ── INIT
 function init() {
